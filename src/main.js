@@ -266,6 +266,10 @@ let pulpitoEmCurso = null;
 async function desenharRota(rota) {
   if (!shell) return;
   shell.marcarAtivo(rota);
+
+  /* Alterna modo imersivo (ecrã inteiro sem cabeçalho nem barras) no Modo Púlpito */
+  const emPulpito = rota === "pulpito";
+  document.body.classList.toggle("modo-pulpito-ativo", emPulpito);
   const ctx = {
     navegar: (destino) => navegar(destino),
     aoMudar: () => desenharRota(rota),
@@ -278,6 +282,7 @@ async function desenharRota(rota) {
      (O Púlpito liga a flag ao entrar; sem isto, a sync ficaria bloqueada
      para sempre depois da pregação.) */
   if (rota !== 'pulpito') {
+    document.body.classList.remove("modo-pulpito-ativo");
     /* KF-07: parar o cronômetro e remover os listeners ao sair do Púlpito. */
     try { pulpitoEmCurso?.aoSair?.(); } catch { /* a navegação não pode falhar */ }
     pulpitoEmCurso = null;

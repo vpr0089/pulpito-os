@@ -1462,3 +1462,42 @@ a.botao {
   .sermao-cabecalho-form .campo-curto { max-width: none; }
   .menu-acoes .menu-acoes-painel { right: auto; left: 0; }
 }
+
+/* ==================================================================
+   MODO PÚLPITO IMERSIVO (Ecrã inteiro sem cabeçalho nem barras)
+   ================================================================== */
+body.modo-pulpito-ativo .cabecalho,
+body.modo-pulpito-ativo .barra-inferior,
+body.modo-pulpito-ativo .barra-lateral,
+body.modo-pulpito-ativo .aviso-atualizacao,
+body.modo-pulpito-ativo .aviso-instalacao {
+  display: none !important;
+}
+
+body.modo-pulpito-ativo .app-estrutura {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 100% !important;
+}
+
+body.modo-pulpito-ativo .conteudo {
+  max-width: 100% !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0.6rem 0.8rem 2.5rem !important;
+}
+
+body.modo-pulpito-ativo .pulpito-ecra {
+  min-height: 100vh !important;
+  min-height: 100dvh !important;
+  border-radius: 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+}
+
+/* Garante fundo preto limpo no ecrã inteiro nativo */
+:fullscreen,
+::backdrop {
+  background: var(--bg, #050505) !important;
+}

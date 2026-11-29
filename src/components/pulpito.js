@@ -127,6 +127,18 @@ export async function renderPulpito(conteudo, ctx = {}) {
       text: 'Ecrã inteiro',
       on: { click: () => alternarEcraInteiro() },
     }),
+    el('button', {
+      className: 'botao botao-contorno botao-compacto',
+      attrs: { type: 'button', 'data-acao': 'sair-pulpito', title: 'Sair do Modo Púlpito' },
+      on: {
+        click: () => {
+          if (document.fullscreenElement) {
+            try { document.exitFullscreen?.(); } catch {}
+          }
+          ctx.navegar?.('biblioteca');
+        },
+      },
+    }, [icone('fechar', 13), el('span', { text: ' Sair' })]),
   ]);
 
   const cabecalhoPulpito = el('div', { className: 'pulpito-cabecalho' }, [
@@ -166,12 +178,22 @@ export async function renderPulpito(conteudo, ctx = {}) {
     el('button', {
       className: 'botao botao-contorno',
       attrs: { type: 'button', id: 'pulpito-anterior' },
-      on: { click: () => irPara(indice - 1) },
+      on: {
+        click: () => {
+          irPara(indice - 1);
+          rolarAoTopo();
+        },
+      },
     }, [icone('setaEsq', 20), el('span', { text: 'Anterior' })]),
     el('button', {
       className: 'botao botao-ouro',
       attrs: { type: 'button', id: 'pulpito-proximo' },
-      on: { click: () => irPara(indice + 1) },
+      on: {
+        click: () => {
+          irPara(indice + 1);
+          rolarAoTopo();
+        },
+      },
     }, [el('span', { text: 'Próximo Passo' }), icone('setaDir', 20)]),
   ]);
 
@@ -318,7 +340,22 @@ export async function renderPulpito(conteudo, ctx = {}) {
     detalheIlustracao.hidden = visivel;
   }
 
-  /** Vai para um passo (reinicia o cronômetro no bloco novo). */
+  /** Garante que a tela sobe para o topo imediatamente a cada avanço ou troca de passo */
+  function rolarAoTopo() {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+    if (conteudo) conteudo.scrollTop = 0;
+    if (ecrã) ecrã.scrollTop = 0;
+    const p = document.getElementById('pulpito-painel');
+    if (p) p.scrollTop = 0;
+  }
+
+  /** Vai para um passo (reinicia o cronômetro no bloco novo e ancora no topo). */
   async function irPara(destino) {
     const novo = Math.min(Math.max(destino, 0), etapas.length - 1);
     if (novo === indice) return;
@@ -327,6 +364,8 @@ export async function renderPulpito(conteudo, ctx = {}) {
     vibracaoAvisada = false;
     desenharPasso();
     desenharCronometro();
+    rolarAoTopo();
+    setTimeout(rolarAoTopo, 15);
     await guardarEstado();
   }
 
@@ -438,8 +477,20 @@ export async function renderPulpito(conteudo, ctx = {}) {
   desenharCronometro();
   arrancarTemporizador();
   pedirWakeLock();
+  rolarAoTopo();
+
+  /* Tenta ecrã inteiro nativo ao iniciar */
+  try {
+    if (!document.fullscreenElement && ecrã.requestFullscreen) {
+      ecrã.requestFullscreen().catch(() => {});
+    }
+  } catch {}
 
   const aoSair = () => {
+    document.body.classList.remove('modo-pulpito-ativo');
+    if (document.fullscreenElement) {
+      try { document.exitFullscreen?.(); } catch {}
+    }
     pararTemporizador();
     libertarWakeLock();
     if (temporizadorAviso) {
