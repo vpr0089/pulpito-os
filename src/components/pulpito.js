@@ -1,0 +1,461 @@
+/**
+ * @file src/components/pulpito.js
+ * @brief Tela "Púlpito": Modo Púlpito — um passo por vez, com cronômetro.
+ *
+ * Regras dedecided pelo dono (22/11/2026):
+ *  - cronômetro conta PARA CIMA (elapsed) a partir do tempo planejado do bloco;
+ *  - cores: normal #E5A93C · >=85% #F59E0B · >100% #EF4444 (barra superior + borda da tela);
+ *  - alerta VISUAL: o MM:SS pisca devagar (opacidade alternando, ciclo ~1,2s)
+ *    quando o bloco termina ou ultrapassa. SEM SOM;
+ *  - vibração DESLIGADA por padrão (opção em Configurações, usa navigator.vibrate);
+ *  - Wake Lock ao entrar no Modo Púlpito (com try/catch);
+ *  - ao trocar de passo, o cronômetro reinicia no bloco novo;
+ *  - o passo atual e o tempo decorrido são persistidos em settings (retomar).
+ */
+
+import { el, icone, limpar, formatarTempo } from './dom.js';
+import { getSermao } from '../store/db.js';
+import { obterSermaoAtual, obterEstadoPulpito, guardarEstadoPulpito, obterPreferencia, guardarPreferencia } from '../store/estado.js';
+import { definirPulpitoAtivo } from '../services/driveSync.js';
+
+export const CHAVE_ESCALA = 'pulpito:escalaTexto';
+export const CHAVE_VIBRACAO = 'pulpito:vibracao';
+export const ESCALAS = [90, 100, 115, 130];
+
+/* KF-07: só um Púlpito ativo de cada vez. Reentrar na tela fecha a sessão
+   anterior (cronômetro + listeners), mesmo que o chamador se esqueça. */
+let pulpitoEmCurso = null;
+
+/**
+ * Desenha o Modo Púlpito.
+ * @param {HTMLElement} conteudo
+ * @param {{navegar?:(rota:string)=>void, sermaoVisitante?:object|null}} ctx
+ *        `sermaoVisitante` = sermão partilhado recebido por link. Vem em
+ *        memória e NÃO é gravado na biblioteca de quem o recebeu.
+ */
+export async function renderPulpito(conteudo, ctx = {}) {
+  limpar(conteudo);
+
+  /* KF-07: se ficou uma sessão pendurada, fecha-a antes de criar outra. */
+  try { pulpitoEmCurso?.aoSair?.(); } catch { /* limpeza nunca falha a navegação */ }
+  pulpitoEmCurso = null;
+
+  /* REGRA CRÍTICA DE SEGURANÇA: com o Modo Púlpito aberto, nenhuma
+     sincronização do Drive pode correr (nem substituir o sermão em ecrã).
+     A flag fica em localStorage, por isso sobrevive a recarregamentos. */
+  await definirPulpitoAtivo(true);
+
+  /* MODO VISITANTE: o sermão partilhado vem em memória (nada gravado). */
+  const sermaoVisitante = ctx.sermaoVisitante || null;
+  const idSermao = await obterSermaoAtual();
+  const sermao = sermaoVisitante || (idSermao ? await getSermao(idSermao) : null);
+
+  if (!sermao) {
+    conteudo.appendChild(el('div', { className: 'estado-vazio' }, [
+      el('h1', { text: 'Nenhum sermão selecionado' }),
+      el('p', { text: 'Escolha um sermão na biblioteca para entrar no Modo Púlpito.' }),
+      /* No Modo Visitante não há biblioteca: não se oferece um caminho
+         para lá (seria romper o isolamento da pregação partilhada). */
+      ...(sermaoVisitante ? [] : [el('button', {
+        className: 'botao botao-ouro',
+        attrs: { type: 'button' },
+        text: 'Ir para Sermões',
+        on: { click: () => ctx.navegar?.('biblioteca') },
+      })]),
+    ]));
+    return null;
+  }
+
+  const etapas = Array.isArray(sermao.steps) ? sermao.steps : [];
+  if (!etapas.length) {
+    conteudo.appendChild(el('div', { className: 'estado-vazio' }, [
+      el('h1', { text: 'Sermão sem passos' }),
+      el('p', { text: 'Abra no Estúdio e crie os passos do esboço.' }),
+    ]));
+    return null;
+  }
+
+  const escala = await obterPreferencia(CHAVE_ESCALA, 100);
+  const vibracaoAtiva = await obterPreferencia(CHAVE_VIBRACAO, false);
+  /* KF-13: o tamanho do texto muda AQUI no Púlpito, sem sair da pregação. */
+  let escalaAtual = ESCALAS.includes(Number(escala)) ? Number(escala) : 100;
+
+  const estadoSalvo = await obterEstadoPulpito();
+  const retomavel = estadoSalvo && estadoSalvo.sermaoId === sermao.id ? estadoSalvo : null;
+
+  let indice = retomavel && Number.isInteger(retomavel.indice)
+    ? Math.min(Math.max(retomavel.indice, 0), etapas.length - 1)
+    : 0;
+  let decorrido = retomavel && Number.isFinite(retomavel.decorridoSegundos)
+    ? Math.max(0, Math.round(retomavel.decorridoSegundos))
+    : 0;
+
+  /* KF-06: TOTAL = segundos REAIS contados durante a pregação.
+     Não soma a duração planeada dos passos anteriores nem reinicia
+     quando se muda de passo. */
+  let totalReal = retomavel && Number.isFinite(retomavel.totalSegundos)
+    ? Math.max(0, Math.round(retomavel.totalSegundos))
+    : 0;
+
+  let temporizador = null;
+  let bloqueioWakeLock = null;
+  let vibracaoAvisada = false;
+  let temporizadorAviso = null;
+
+  /* ------------------------------ estrutura ------------------------------ */
+
+  const barraAviso = el('div', { className: 'pulpito-barra', attrs: { id: 'pulpito-barra' } });
+
+  const rotuloEscala = el('span', { className: 'pulpito-escala-valor', text: `${escalaAtual}%` });
+  const controlesVista = el('div', { className: 'pulpito-vista-controles' }, [
+    el('button', {
+      className: 'botao botao-contorno botao-compacto',
+      attrs: { type: 'button', 'data-acao': 'diminuir-texto', 'aria-label': 'Diminuir o texto' },
+      text: 'A−',
+      on: { click: () => mudarEscala(-1) },
+    }),
+    rotuloEscala,
+    el('button', {
+      className: 'botao botao-contorno botao-compacto',
+      attrs: { type: 'button', 'data-acao': 'aumentar-texto', 'aria-label': 'Aumentar o texto' },
+      text: 'A+',
+      on: { click: () => mudarEscala(1) },
+    }),
+    el('button', {
+      className: 'botao botao-contorno botao-compacto',
+      attrs: { type: 'button', 'data-acao': 'ecra-inteiro' },
+      text: 'Ecrã inteiro',
+      on: { click: () => alternarEcraInteiro() },
+    }),
+  ]);
+
+  const cabecalhoPulpito = el('div', { className: 'pulpito-cabecalho' }, [
+    el('div', { className: 'pulpito-contagem' }, [
+      el('span', { className: 'pulpito-etiqueta', text: 'Total do sermão' }),
+      el('span', { className: 'pulpito-total', attrs: { id: 'pulpito-total' }, text: '00:00 / ' + formatarTempo((sermao.totalDurationMin || 0) * 60) }),
+    ]),
+    el('div', { className: 'pulpito-contagem' }, [
+      el('span', { className: 'pulpito-etiqueta', text: 'Passo' }),
+      el('span', { className: 'pulpito-posicao', attrs: { id: 'pulpito-posicao' }, text: `${indice + 1} de ${etapas.length}` }),
+    ]),
+    controlesVista,
+  ]);
+
+  const cronometro = el('div', { className: 'pulpito-crono' }, [
+    el('span', { className: 'pulpito-crono-valor', attrs: { id: 'pulpito-crono' }, text: formatarTempo(decorrido) }),
+    el('span', { className: 'pulpito-crono-plan', attrs: { id: 'pulpito-plano' }, text: `planejado ${formatarTempo((etapas[indice]?.durationMin || 0) * 60)}` }),
+  ]);
+
+  const barraProgresso = el('div', { className: 'pulpito-progresso', attrs: { role: 'progressbar', 'aria-label': 'Progresso do bloco' } }, [
+    el('div', { className: 'pulpito-progresso-preenchimento', attrs: { id: 'pulpito-progresso' } }),
+  ]);
+
+  const tituloPasso = el('h1', { className: 'pulpito-titulo', attrs: { id: 'pulpito-titulo' }, text: etapas[indice]?.title || '' });
+
+  const versiculo = el('blockquote', { className: 'pulpito-versiculo', attrs: { id: 'pulpito-versiculo' } });
+  const listaGatilhos = el('ul', { className: 'pulpito-gatilhos', attrs: { id: 'pulpito-gatilhos' } });
+
+  const botaoIlustracao = el('button', {
+    className: 'botao botao-contorno botao-largo',
+    attrs: { type: 'button', id: 'pulpito-illustracao-botao' },
+    on: { click: alternarIlustracao },
+  });
+  const detalheIlustracao = el('div', { className: 'pulpito-ilustracao', attrs: { id: 'pulpito-ilustracao', hidden: true } });
+
+  const acoes = el('div', { className: 'pulpito-acoes' }, [
+    el('button', {
+      className: 'botao botao-contorno',
+      attrs: { type: 'button', id: 'pulpito-anterior' },
+      on: { click: () => irPara(indice - 1) },
+    }, [icone('setaEsq', 20), el('span', { text: 'Anterior' })]),
+    el('button', {
+      className: 'botao botao-ouro',
+      attrs: { type: 'button', id: 'pulpito-proximo' },
+      on: { click: () => irPara(indice + 1) },
+    }, [el('span', { text: 'Próximo Passo' }), icone('setaDir', 20)]),
+  ]);
+
+  const painel = el('div', { className: 'pulpito-painel', attrs: { id: 'pulpito-painel' } }, [
+    tituloPasso,
+    versiculo,
+    listaGatilhos,
+    botaoIlustracao,
+    detalheIlustracao,
+    acoes,
+  ]);
+
+  const ecrã = el('div', { className: 'pulpito-ecra', attrs: { id: 'pulpito-ecra' } }, [
+    barraAviso,
+    cabecalhoPulpito,
+    cronometro,
+    barraProgresso,
+    painel,
+  ]);
+
+  conteudo.appendChild(ecrã);
+
+  /* ------------------------------ behavior ------------------------------ */
+
+  /** Calcula a cor de estado do bloco. */
+  function corDoEstado(percentagem) {
+    if (percentagem > 100) return 'estouro';
+    if (percentagem >= 85) return 'atencao';
+    return 'normal';
+  }
+
+  /** Percentage do bloco já percorrido. */
+  function percentagemDoBloco() {
+    const planejado = (etapas[indice]?.durationMin || 0) * 60;
+    if (!planejado) return 0;
+    return (decorrido / planejado) * 100;
+  }
+
+  /** Total REAL decorrido do sermão, em segundos (KF-06). */
+  function totalDecorrido() {
+    return totalReal;
+  }
+
+  /** Redesenha o passo atual. */
+  function desenharPasso() {
+    const etapa = etapas[indice] || {};
+
+    tituloPasso.textContent = etapa.title || 'Sem título';
+
+    limpar(versiculo);
+    if (etapa.verse?.text) {
+      versiculo.appendChild(el('span', { className: 'pulpito-versiculo-ref', text: etapa.verse.ref || '' }));
+      versiculo.appendChild(el('span', { className: 'pulpito-versiculo-texto', text: etapa.verse.text }));
+    } else {
+      versiculo.appendChild(el('span', { className: 'pulpito-versiculo-fraca', text: 'Sem versículo definido neste passo.' }));
+    }
+
+    limpar(listaGatilhos);
+    for (const gatilho of etapa.bullets || []) {
+      listaGatilhos.appendChild(el('li', { className: 'pulpito-gatilho', text: gatilho }));
+    }
+    if (!(etapa.bullets || []).length) {
+      listaGatilhos.appendChild(el('li', { className: 'pulpito-gatilho pulpito-gatilho-vazio', text: 'Sem gatilhos neste passo.' }));
+    }
+
+    const ilustracao = etapa.illustration || {};
+    limpar(botaoIlustracao);
+    if (ilustracao.title || ilustracao.tag) {
+      botaoIlustracao.appendChild(el('span', { text: `Ilustração: ${ilustracao.tag || ilustracao.title}` }));
+      /* Reabilitar: um passo sem ilustração desactiva o botão, e sem isto
+         o botão ficava desactivado para sempre ao voltar a um passo com
+         ilustração. */
+      botaoIlustracao.disabled = false;
+    } else {
+      botaoIlustracao.appendChild(el('span', { text: 'Ilustração: (sem ilustração neste passo)' }));
+      botaoIlustracao.disabled = true;
+    }
+
+    limpar(detalheIlustracao);
+    detalheIlustracao.hidden = true;
+    if (ilustracao.title || ilustracao.body) {
+      detalheIlustracao.appendChild(el('h3', { className: 'pulpito-ilustracao-titulo', text: ilustracao.title || '' }));
+      if (ilustracao.body) detalheIlustracao.appendChild(el('p', { text: ilustracao.body }));
+      if (ilustracao.punchline) {
+        detalheIlustracao.appendChild(el('p', { className: 'pulpito-ilustracao-fecho', text: ilustracao.punchline }));
+      }
+      if (ilustracao.source) {
+        detalheIlustracao.appendChild(el('p', { className: 'pulpito-ilustracao-fonte', text: `Fonte: ${ilustracao.source}` }));
+      }
+    }
+
+    document.getElementById('pulpito-posicao').textContent = `${indice + 1} de ${etapas.length}`;
+    document.getElementById('pulpito-plano').textContent = `planejado ${formatarTempo((etapa.durationMin || 0) * 60)}`;
+
+    const anterior = document.getElementById('pulpito-anterior');
+    const proximo = document.getElementById('pulpito-proximo');
+    if (anterior) anterior.disabled = indice <= 0;
+    if (proximo) proximo.disabled = indice >= etapas.length - 1;
+  }
+
+  /** Atualiza cronômetro, barra e cores. */
+  function desenharCronometro() {
+    const planejado = (etapas[indice]?.durationMin || 0) * 60;
+    const percentagem = percentagemDoBloco();
+    const estado = corDoEstado(percentagem);
+
+    const noCrono = document.getElementById('pulpito-crono');
+    if (noCrono) {
+      noCrono.textContent = formatarTempo(decorrido);
+      /* Alerta visual: piscar devagar quando o bloco termina ou ultrapassa. */
+      const aEstourar = planejado > 0 && decorrido >= planejado;
+      noCrono.classList.toggle('piscando', aEstourar);
+    }
+
+    const preenchimento = document.getElementById('pulpito-progresso');
+    if (preenchimento) {
+      preenchimento.style.width = `${Math.min(100, Math.max(0, percentagem))}%`;
+      preenchimento.className = `pulpito-progresso-preenchimento estado-${estado}`;
+    }
+
+    const barra = document.getElementById('pulpito-barra');
+    if (barra) barra.className = `pulpito-barra estado-${estado}`;
+
+    const ecra = document.getElementById('pulpito-ecra');
+    if (ecra) ecra.className = `pulpito-ecra estado-${estado}`;
+
+    const total = document.getElementById('pulpito-total');
+    if (total) total.textContent = `${formatarTempo(totalDecorrido())} / ${formatarTempo((sermao.totalDurationMin || 0) * 60)}`;
+
+    /* Vibração opcional (DESLIGADA por padrão). */
+    if (vibracaoAtiva && planejado > 0 && decorrido >= planejado && !vibracaoAvisada) {
+      vibracaoAvisada = true;
+      try {
+        navigator.vibrate?.([200, 100, 200]);
+      } catch {
+        /* vibração não suportada — segue sem aviso */
+      }
+    }
+  }
+
+  /** Alterna o cartão de ilustração. */
+  function alternarIlustracao() {
+    const visivel = !detalheIlustracao.hidden;
+    detalheIlustracao.hidden = visivel;
+  }
+
+  /** Vai para um passo (reinicia o cronômetro no bloco novo). */
+  async function irPara(destino) {
+    const novo = Math.min(Math.max(destino, 0), etapas.length - 1);
+    if (novo === indice) return;
+    indice = novo;
+    decorrido = 0;
+    vibracaoAvisada = false;
+    desenharPasso();
+    desenharCronometro();
+    await guardarEstado();
+  }
+
+  /** Persiste passo + tempo decorrido (para retomar depois).
+      No Modo Visitante NÃO grava nada: o aparelho de quem recebeu a
+      pregação fica sem rasto do sermão do proprietário. */
+  async function guardarEstado() {
+    if (sermaoVisitante) return;
+    await guardarEstadoPulpito({
+      sermaoId: sermao.id,
+      indice,
+      decorridoSegundos: decorrido,
+      totalSegundos: totalReal, /* KF-06: retomar sem perder o total real. */
+      atualizadoEm: new Date().toISOString(),
+    });
+  }
+
+  /* ------------------------------ gestures ------------------------------ */
+
+  let toqueInicioX = null;
+  let toqueInicioY = null;
+  ecrã.addEventListener('touchstart', (evento) => {
+    const toque = evento.touches?.[0];
+    if (!toque) return;
+    toqueInicioX = toque.clientX;
+    toqueInicioY = toque.clientY;
+  }, { passive: true });
+
+  ecrã.addEventListener('touchend', (evento) => {
+    if (toqueInicioX === null) return;
+    const toque = evento.changedTouches?.[0];
+    if (!toque) return;
+    const deltaX = toque.clientX - toqueInicioX;
+    const deltaY = toque.clientY - toqueInicioY;
+    toqueInicioX = null;
+    toqueInicioY = null;
+    if (Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY)) return;
+    if (deltaX < 0) irPara(indice + 1);
+    else irPara(indice - 1);
+  }, { passive: true });
+
+  /* ------------------------------ temporizador ------------------------------ */
+
+  function arrancarTemporizador() {
+    pararTemporizador();
+    temporizador = setInterval(() => {
+      decorrido += 1;
+      totalReal += 1; /* KF-06: o total conta só tempo realmente passado. */
+      desenharCronometro();
+      if (decorrido % 5 === 0) guardarEstado();
+    }, 1000);
+  }
+
+  function pararTemporizador() {
+    if (temporizador) {
+      clearInterval(temporizador);
+      temporizador = null;
+    }
+  }
+
+  /* ------------------------ escala e ecrã inteiro (KF-13) ------------------------ */
+
+  /** Percorre ESCALAS (90 → 100 → 115 → 130) e guarda a preferência. */
+  async function mudarEscala(direcao) {
+    const posicao = ESCALAS.indexOf(escalaAtual);
+    const destino = Math.min(ESCALAS.length - 1, Math.max(0, (posicao < 0 ? 1 : posicao) + direcao));
+    if (ESCALAS[destino] === escalaAtual) return;
+    escalaAtual = ESCALAS[destino];
+    rotuloEscala.textContent = `${escalaAtual}%`;
+    ecrã.style.setProperty('--escala-pulpito', String(escalaAtual / 100));
+    try { await guardarPreferencia(CHAVE_ESCALA, escalaAtual); } catch { /* preferência não crítica */ }
+  }
+
+  /** Ecrã inteiro; em navegadores sem suporte o botão fica simplesmente sem efeito. */
+  async function alternarEcraInteiro() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen?.();
+      else await ecrã.requestFullscreen?.();
+    } catch {
+      /* fullscreen recusado ou indisponível — a pregação continua normal */
+    }
+  }
+
+  /* ------------------------------ wake lock ------------------------------ */
+
+  async function pedirWakeLock() {
+    try {
+      if (navigator.wakeLock?.request) {
+        bloqueioWakeLock = await navigator.wakeLock.request('screen');
+      }
+    } catch {
+      bloqueioWakeLock = null;
+    }
+  }
+
+  function libertarWakeLock() {
+    try {
+      bloqueioWakeLock?.release?.();
+    } catch {
+      /* já libertado */
+    }
+    bloqueioWakeLock = null;
+  }
+
+  /* ------------------------------ arranque ------------------------------ */
+
+  ecrã.style.setProperty('--escala-pulpito', String(escalaAtual / 100));
+  desenharPasso();
+  desenharCronometro();
+  arrancarTemporizador();
+  pedirWakeLock();
+
+  const aoSair = () => {
+    pararTemporizador();
+    libertarWakeLock();
+    if (temporizadorAviso) {
+      clearTimeout(temporizadorAviso);
+      temporizadorAviso = null;
+    }
+    /* KF-07: os listeners globais saem com a tela — não se acumulam. */
+    globalThis.removeEventListener?.('pagehide', aoSair);
+    globalThis.removeEventListener?.('beforeunload', aoSair);
+    if (pulpitoEmCurso === api) pulpitoEmCurso = null;
+    guardarEstado();
+  };
+  globalThis.addEventListener?.('pagehide', aoSair);
+  globalThis.addEventListener?.('beforeunload', aoSair);
+
+  const api = { aoSair, pararTemporizador, irPara, mudarEscala, alternarEcraInteiro, totalDecorrido };
+  pulpitoEmCurso = api;
+  return api;
+}

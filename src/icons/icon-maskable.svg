@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Kerygma Flow">
+  <rect width="512" height="512" fill="#050505"/>
+  <path d="M186 168v176M186 256l72-96M186 256l84 96" fill="none" stroke="#E5A93C" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M296 344h46" fill="none" stroke="#F4C56A" stroke-width="20" stroke-linecap="round"/>
+</svg>
