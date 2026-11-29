@@ -829,6 +829,78 @@ textarea {
   background: var(--danger);
 }
 
+.pulpito-mini-barra {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: rgba(11, 11, 14, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(229, 169, 60, 0.18);
+  padding: calc(env(safe-area-inset-top, 0px) + 4px) .85rem 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.pulpito-mini-barra.visivel {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.pulpito-mini-linha {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  font-size: .74rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--texto-fraco-2);
+}
+
+.pulpito-mini-tempo {
+  font-family: var(--fonte-titulo);
+  font-weight: 700;
+  color: var(--gold-light);
+}
+
+.pulpito-mini-tempo.piscando {
+  animation: piscar-lento 1.2s ease-in-out infinite;
+  color: var(--danger);
+}
+
+.pulpito-mini-progresso {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+  width: 100%;
+}
+
+.pulpito-mini-progresso-preenchimento {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--gold);
+  transition: width 400ms linear;
+}
+
+.pulpito-mini-progresso-preenchimento.estado-atencao {
+  background: var(--warn);
+}
+
+.pulpito-mini-progresso-preenchimento.estado-estouro {
+  background: var(--danger);
+}
+
 .pulpito-titulo {
   font-size: calc(1.55rem * var(--escala-pulpito));
   margin-bottom: .8rem;

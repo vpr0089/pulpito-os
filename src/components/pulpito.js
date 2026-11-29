@@ -123,12 +123,6 @@ export async function renderPulpito(conteudo, ctx = {}) {
     }),
     el('button', {
       className: 'botao botao-contorno botao-compacto',
-      attrs: { type: 'button', 'data-acao': 'ecra-inteiro' },
-      text: 'Ecrã inteiro',
-      on: { click: () => alternarEcraInteiro() },
-    }),
-    el('button', {
-      className: 'botao botao-contorno botao-compacto',
       attrs: { type: 'button', 'data-acao': 'sair-pulpito', title: 'Sair do Modo Púlpito' },
       on: {
         click: () => {
@@ -160,6 +154,21 @@ export async function renderPulpito(conteudo, ctx = {}) {
 
   const barraProgresso = el('div', { className: 'pulpito-progresso', attrs: { role: 'progressbar', 'aria-label': 'Progresso do bloco' } }, [
     el('div', { className: 'pulpito-progresso-preenchimento', attrs: { id: 'pulpito-progresso' } }),
+  ]);
+
+  const miniTempo = el('span', { className: 'pulpito-mini-tempo', attrs: { id: 'pulpito-mini-tempo' }, text: '00:00 / 00:00' });
+  const miniPasso = el('span', { className: 'pulpito-mini-passo', attrs: { id: 'pulpito-mini-passo' }, text: `Passo ${indice + 1} de ${etapas.length}` });
+  const miniPreenchimento = el('div', { className: 'pulpito-mini-progresso-preenchimento', attrs: { id: 'pulpito-mini-progresso' } });
+  const miniBarra = el('div', {
+    className: 'pulpito-mini-barra',
+    attrs: { id: 'pulpito-mini-barra', 'aria-hidden': 'true' },
+  }, [
+    el('div', { className: 'pulpito-mini-linha' }, [
+      miniTempo,
+      el('span', { className: 'pulpito-mini-sep', text: '•' }),
+      miniPasso,
+    ]),
+    el('div', { className: 'pulpito-mini-progresso' }, [miniPreenchimento]),
   ]);
 
   const tituloPasso = el('h1', { className: 'pulpito-titulo', attrs: { id: 'pulpito-titulo' }, text: etapas[indice]?.title || '' });
@@ -207,6 +216,7 @@ export async function renderPulpito(conteudo, ctx = {}) {
   ]);
 
   const ecrã = el('div', { className: 'pulpito-ecra', attrs: { id: 'pulpito-ecra' } }, [
+    miniBarra,
     barraAviso,
     cabecalhoPulpito,
     cronometro,
@@ -287,6 +297,7 @@ export async function renderPulpito(conteudo, ctx = {}) {
 
     document.getElementById('pulpito-posicao').textContent = `${indice + 1} de ${etapas.length}`;
     document.getElementById('pulpito-plano').textContent = `planejado ${formatarTempo((etapa.durationMin || 0) * 60)}`;
+    miniPasso.textContent = `Passo ${indice + 1} de ${etapas.length}`;
 
     const anterior = document.getElementById('pulpito-anterior');
     const proximo = document.getElementById('pulpito-proximo');
@@ -309,10 +320,17 @@ export async function renderPulpito(conteudo, ctx = {}) {
     }
 
     const preenchimento = document.getElementById('pulpito-progresso');
+    const larguraPct = `${Math.min(100, Math.max(0, percentagem))}%`;
     if (preenchimento) {
-      preenchimento.style.width = `${Math.min(100, Math.max(0, percentagem))}%`;
+      preenchimento.style.width = larguraPct;
       preenchimento.className = `pulpito-progresso-preenchimento estado-${estado}`;
     }
+
+    const aEstourar = planejado > 0 && decorrido >= planejado;
+    miniTempo.textContent = `${formatarTempo(decorrido)} / ${formatarTempo(planejado)}`;
+    miniTempo.classList.toggle('piscando', aEstourar);
+    miniPreenchimento.style.width = larguraPct;
+    miniPreenchimento.className = `pulpito-mini-progresso-preenchimento estado-${estado}`;
 
     const barra = document.getElementById('pulpito-barra');
     if (barra) barra.className = `pulpito-barra estado-${estado}`;
@@ -353,6 +371,15 @@ export async function renderPulpito(conteudo, ctx = {}) {
     if (ecrã) ecrã.scrollTop = 0;
     const p = document.getElementById('pulpito-painel');
     if (p) p.scrollTop = 0;
+    atualizarMiniBarra();
+  }
+
+  /** Exibe a barra compacta fixa no topo quando a barra principal sai da tela. */
+  function atualizarMiniBarra() {
+    const rect = barraProgresso.getBoundingClientRect();
+    const mostrar = rect.bottom < 8;
+    miniBarra.classList.toggle('visivel', mostrar);
+    miniBarra.setAttribute('aria-hidden', mostrar ? 'false' : 'true');
   }
 
   /** Vai para um passo (reinicia o cronômetro no bloco novo e ancora no topo). */
@@ -482,6 +509,8 @@ export async function renderPulpito(conteudo, ctx = {}) {
   arrancarTemporizador();
   pedirWakeLock();
   rolarAoTopo();
+  window.addEventListener('scroll', atualizarMiniBarra, { passive: true });
+  conteudo.addEventListener('scroll', atualizarMiniBarra, { passive: true });
 
   const aoSair = () => {
     document.body.classList.remove('modo-pulpito-ativo');
@@ -495,6 +524,8 @@ export async function renderPulpito(conteudo, ctx = {}) {
       temporizadorAviso = null;
     }
     /* KF-07: os listeners globais saem com a tela — não se acumulam. */
+    window.removeEventListener('scroll', atualizarMiniBarra);
+    conteudo.removeEventListener('scroll', atualizarMiniBarra);
     globalThis.removeEventListener?.('pagehide', aoSair);
     globalThis.removeEventListener?.('beforeunload', aoSair);
     if (pulpitoEmCurso === api) pulpitoEmCurso = null;
