@@ -442,8 +442,12 @@ export async function renderPulpito(conteudo, ctx = {}) {
   /** Ecrã inteiro; em navegadores sem suporte o botão fica simplesmente sem efeito. */
   async function alternarEcraInteiro() {
     try {
-      if (document.fullscreenElement) await document.exitFullscreen?.();
-      else await ecrã.requestFullscreen?.();
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.();
+      } else {
+        const alvo = document.documentElement || ecrã;
+        await alvo.requestFullscreen?.();
+      }
     } catch {
       /* fullscreen recusado ou indisponível — a pregação continua normal */
     }
@@ -478,13 +482,6 @@ export async function renderPulpito(conteudo, ctx = {}) {
   arrancarTemporizador();
   pedirWakeLock();
   rolarAoTopo();
-
-  /* Tenta ecrã inteiro nativo ao iniciar */
-  try {
-    if (!document.fullscreenElement && ecrã.requestFullscreen) {
-      ecrã.requestFullscreen().catch(() => {});
-    }
-  } catch {}
 
   const aoSair = () => {
     document.body.classList.remove('modo-pulpito-ativo');
