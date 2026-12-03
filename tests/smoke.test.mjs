@@ -13,8 +13,9 @@ import { instalarDom } from './dom-minimo.mjs';
 
 const { localStorageFalso } = instalarDom();
 
-const { migrarSermoes } = await import('../src/store/schema.js');
-const { putSermao, listSermoes } = await import('../src/store/db.js');
+const { migrarSermoes, migrarSermao } = await import('../src/store/schema.js');
+const { putSermao, getSermao, listSermoes } = await import('../src/store/db.js');
+const { serializarSermao } = await import('../src/services/partilha.js');
 const { definirSermaoAtual } = await import('../src/store/estado.js');
 const { renderPulpito } = await import('../src/components/pulpito.js');
 
@@ -79,7 +80,7 @@ test('sermão sem passos oferece saída (não prende o pregador)', async () => {
   assert.ok(textos.includes('Abrir no Estúdio'), 'falta o botão Abrir no Estúdio');
 });
 
-test('falha de cota no modo de recurso é visível (não finge que gravou)', async () => {
+test('falha de cota no modo de recurso é visível e a versão volátil é lida', async () => {
   const sermao = migrarSermoes({
     id: 'teste-cota',
     title: 'Teste de cota',
@@ -92,7 +93,86 @@ test('falha de cota no modo de recurso é visível (não finge que gravou)', asy
     const gravado = await putSermao({ ...sermao, title: 'Teste de cota (cheio)' });
     assert.equal(gravado.persistencia, 'volatil');
     const nomes = (await listSermoes()).map((s) => s.title);
-    assert.ok(!nomes.includes('Teste de cota (cheio)'), 'a lista fingiu que gravou');
+    assert.ok(nomes.includes('Teste de cota (cheio)'), 'a versão volátil não apareceu na lista');
+    const lido = await getSermao(sermao.id);
+    assert.equal(lido?.title, 'Teste de cota (cheio)', 'a leitura devolveu a versão antiga');
+  } finally {
+    localStorageFalso.__cheio = false;
+  }
+});
+
+test('link partilhado leva a Palavra Rápida', () => {
+  const [sermao] = migrarSermoes(bruto);
+  const payload = JSON.parse(serializarSermao(sermao));
+  assert.ok(payload.s.palavraRapida, 'o link perdeu a palavraRapida');
+  assert.equal(payload.s.palavraRapida.steps.length, 3);
+  assert.equal(payload.s.palavraRapida.totalDurationMin, 8);
+  /* O recetor reconstrói a versão curta a partir do link. */
+  const recebido = migrarSermao(payload.s);
+  assert.equal(recebido.palavraRapida?.steps.length, 3);
+});
+
+test('sermão só com Palavra Rápida abre pregável (não cai em "sem passos")', async () => {
+  const rapido = migrarSermoes({
+    id: 'teste-so-rapida',
+    title: 'Só Palavra Rápida',
+    steps: [],
+    palavraRapida: {
+      title: 'Versão curta',
+      totalDurationMin: 4,
+      steps: [{ title: 'Abertura curta', durationMin: 2 }, { title: 'Fecho curto', durationMin: 2 }],
+    },
+  })[0];
+  await putSermao(rapido);
+  await definirSermaoAtual(rapido.id);
+
+  const conteudo = document.createElement('main');
+  const api = await renderPulpito(conteudo, { navegar() {} });
+  assert.ok(api, 'o Púlpito recusou um sermão que só tem Palavra Rápida');
+  assert.ok(conteudo.textContent.includes('Abertura curta'));
+  assert.equal(document.getElementById('pulpito-posicao').textContent, '1 de 2');
+  const seletor = conteudo.querySelector('.pulpito-modo');
+  assert.equal(seletor, null, 'o seletor apareceu com uma única versão');
+  await api.aoSair();
+});
+
+test('mini barra não aparece no arranque quando o passo não tem duração', async () => {
+  const semDuracao = migrarSermoes({
+    id: 'teste-sem-duracao',
+    title: 'Sem duração',
+    steps: [{ title: 'Passo sem tempo' }],
+  })[0];
+  await putSermao(semDuracao);
+  await definirSermaoAtual(semDuracao.id);
+
+  const conteudo = document.createElement('main');
+  const api = await renderPulpito(conteudo, { navegar() {} });
+  const mini = document.getElementById('pulpito-mini-barra');
+  assert.ok(mini, 'mini barra não encontrada');
+  assert.ok(!mini.classList.contains('visivel'), 'a mini barra cobriu o cabeçalho sem rolagem');
+  await api.aoSair();
+});
+
+test('aplicar a Palavra Rápida depois de uma falha de cota preserva o texto novo', async () => {
+  localStorageFalso.__cheio = true;
+  try {
+    const [sermao] = migrarSermoes({
+      id: 'teste-volatil-ordem',
+      title: 'Volátil',
+      steps: [{ title: 'Versão 1', durationMin: 1 }],
+    });
+    await putSermao(sermao);
+    await putSermao({ ...sermao, title: 'Volátil V2' });
+    const outro = migrarSermoes({
+      id: 'teste-outro',
+      title: 'Outro sermão',
+      steps: [{ title: 'Outro', durationMin: 1 }],
+    })[0];
+    await putSermao(outro);
+    const nomes = (await listSermoes()).map((s) => s.title);
+    assert.ok(nomes.includes('Volátil V2'));
+    assert.ok(nomes.includes('Outro sermão'));
+    assert.equal((await getSermao('teste-volatil-ordem'))?.title, 'Volátil V2');
   } finally {
     localStorageFalso.__cheio = false;
   }

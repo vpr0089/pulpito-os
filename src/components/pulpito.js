@@ -125,8 +125,16 @@ export async function renderPulpito(conteudo, ctx = {}) {
     return null;
   }
 
+  /* D-02: versao curta opcional que veio no JSON (palavraRapida). */
+  const rapida = sermao.palavraRapida
+    && Array.isArray(sermao.palavraRapida.steps)
+    && sermao.palavraRapida.steps.length
+    ? sermao.palavraRapida
+    : null;
+
   const etapasCompletas = Array.isArray(sermao.steps) ? sermao.steps : [];
-  if (!etapasCompletas.length) {
+  /* B1: um sermão só com Palavra Rápida é pregável — não é "sem passos". */
+  if (!etapasCompletas.length && !rapida) {
     /* D-03: nunca deixar o pregador preso. No PWA nao ha botao "voltar". */
     const saidas = [];
     if (!sermaoVisitante) {
@@ -147,7 +155,13 @@ export async function renderPulpito(conteudo, ctx = {}) {
           className: 'botao botao-sutil botao-largo',
           attrs: { type: 'button' },
           text: 'Voltar',
-          on: { click: () => { try { globalThis.history?.back?.(); } catch { ctx.navegar?.('biblioteca'); } } },
+          on: {
+            click: () => {
+              /* B3: histórico de 1 entrada não navega — cai na biblioteca. */
+              if (Number(globalThis.history?.length) > 1) globalThis.history.back();
+              else ctx.navegar?.('biblioteca');
+            },
+          },
         }),
       );
     }
@@ -159,12 +173,6 @@ export async function renderPulpito(conteudo, ctx = {}) {
     return null;
   }
 
-  /* D-02: versao curta opcional que veio no JSON (palavraRapida). */
-  const rapida = sermao.palavraRapida
-    && Array.isArray(sermao.palavraRapida.steps)
-    && sermao.palavraRapida.steps.length
-    ? sermao.palavraRapida
-    : null;
   const totalCompleto = Number(sermao.totalDurationMin) || 0;
 
   const escala = await obterPreferencia(CHAVE_ESCALA, 100);
@@ -175,7 +183,7 @@ export async function renderPulpito(conteudo, ctx = {}) {
   const estadoSalvo = await obterEstadoPulpito();
   const retomavel = estadoSalvo && estadoSalvo.sermaoId === sermao.id ? estadoSalvo : null;
 
-  let modo = rapida && retomavel?.modo === 'rapida' ? 'rapida' : 'completa';
+  let modo = rapida && (!etapasCompletas.length || retomavel?.modo === 'rapida') ? 'rapida' : 'completa';
   let etapas = modo === 'rapida' ? rapida.steps : etapasCompletas;
   let totalPlanejado = modo === 'rapida'
     ? (Number(rapida.totalDurationMin) || 0)
@@ -316,7 +324,7 @@ export async function renderPulpito(conteudo, ctx = {}) {
   /* Segmentado Completa | Palavra Rapida: so aparece quando o sermao traz
      as duas versoes. Alterna os blocos sem perder o total real. */
   let seletorModo = null;
-  if (rapida) {
+  if (rapida && etapasCompletas.length) {
     const botaoModo = (id, rotulo) => el('button', {
       className: 'pulpito-modo-item' + (id === modo ? ' ativo' : ''),
       attrs: { type: 'button', 'data-modo': id, 'aria-pressed': id === modo ? 'true' : 'false' },
@@ -592,6 +600,13 @@ export async function renderPulpito(conteudo, ctx = {}) {
 
   /** Exibe a barra compacta fixa no topo quando a barra principal sai da tela. */
   function atualizarMiniBarra() {
+    /* B2: passo sem duração esconde a barra principal; sem esta guarda o
+       rect (0) fazia a mini barra aparecer no arranque e cobrir o cabeçalho. */
+    if (barraProgresso.hidden) {
+      miniBarra.classList.remove('visivel');
+      miniBarra.setAttribute('aria-hidden', 'true');
+      return;
+    }
     const rect = barraProgresso.getBoundingClientRect();
     const mostrar = rect.bottom < 8;
     miniBarra.classList.toggle('visivel', mostrar);

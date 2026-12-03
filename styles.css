@@ -1757,13 +1757,18 @@ body.modo-pulpito-ativo .pulpito-ecra {
    v1.4 — acessibilidade de toque, alternância da Palavra Rápida e saida
    ========================================================================== */
 
-/* D-09: alvos de toque com pelo menos 44x44 no Pulpito e no Estudio. */
+/* D-09: alvos de toque com pelo menos 44x44 no Pulpito e no Estudio.
+   QA 1.4.0: "Abrir no Estúdio", as ações dentro de "Mais ações" e as saídas
+   de "Sermão sem passos" ficavam a 39 px no telemóvel. */
 .pulpito-vista-controles .botao-compacto,
 .pulpito-btn-apoio,
 .pulpito-acoes .botao,
 #pulpito-illustracao-botao,
 .bloco-controles .botao,
 .menu-acoes summary,
+.menu-acoes-painel .botao,
+.cartao-acoes .botao,
+.acoes-vazio .botao,
 .segmentado-item,
 .botao-instalar { min-height: 44px; }
 .pulpito-vista-controles .botao-compacto,

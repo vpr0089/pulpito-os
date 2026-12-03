@@ -381,12 +381,41 @@ export async function verificar(dados, assinatura, chavePublica = CHAVE_PUBLICA_
 /* Codificação do sermão                                                */
 /* ------------------------------------------------------------------ */
 
+/** Empacota uma etapa no formato compacto do link (sem campos derivados). */
+function empacotarEtapa(etapa) {
+  return {
+    id: etapa.id,
+    order: etapa.order,
+    title: etapa.title,
+    durationMin: etapa.durationMin,
+    verse: { ref: etapa.verse?.ref || '', text: etapa.verse?.text || '' },
+    bullets: etapa.bullets || [],
+    illustration: {
+      type: etapa.illustration?.type || '',
+      tag: etapa.illustration?.tag || '',
+      title: etapa.illustration?.title || '',
+      body: etapa.illustration?.body || '',
+      punchline: etapa.illustration?.punchline || '',
+      source: etapa.illustration?.source || '',
+    },
+  };
+}
+
 /**
  * Serializa o sermão num bloco compacto (JSON canónico).
  * @param {object} sermao
  * @returns {string}
  */
 export function serializarSermao(sermao) {
+  const rapida = sermao.palavraRapida
+    && Array.isArray(sermao.palavraRapida.steps)
+    && sermao.palavraRapida.steps.length
+    ? {
+      title: sermao.palavraRapida.title || '',
+      totalDurationMin: Number(sermao.palavraRapida.totalDurationMin) || 0,
+      steps: sermao.palavraRapida.steps.map(empacotarEtapa),
+    }
+    : null;
   return JSON.stringify({
     v: 1,
     s: {
@@ -397,22 +426,9 @@ export function serializarSermao(sermao) {
       totalDurationMin: sermao.totalDurationMin,
       createdAt: sermao.createdAt,
       updatedAt: sermao.updatedAt,
-      steps: (sermao.steps || []).map((etapa) => ({
-        id: etapa.id,
-        order: etapa.order,
-        title: etapa.title,
-        durationMin: etapa.durationMin,
-        verse: { ref: etapa.verse?.ref || '', text: etapa.verse?.text || '' },
-        bullets: etapa.bullets || [],
-        illustration: {
-          type: etapa.illustration?.type || '',
-          tag: etapa.illustration?.tag || '',
-          title: etapa.illustration?.title || '',
-          body: etapa.illustration?.body || '',
-          punchline: etapa.illustration?.punchline || '',
-          source: etapa.illustration?.source || '',
-        },
-      })),
+      steps: (sermao.steps || []).map(empacotarEtapa),
+      /* D-02/M1: a versão curta também viaja no link (o recetor passa por migrarSermao). */
+      ...(rapida ? { palavraRapida: rapida } : {}),
     },
   });
 }

@@ -164,34 +164,55 @@ function lsApagar(chave) {
 /* API pública                                                         */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Junta uma lista do armazenamento com as versões voláteis desta sessão.
+ *
+ * KF-14: quando a cota enche, `putSermao` guarda a versão nova em `memoria`.
+ * Sem esta junção a lista mostrava a versão antiga (ou nenhuma) — A1 da
+ * auditoria 1.4.0. A versão com `updatedAt` mais recente ganha.
+ */
+function juntarComMemoria(lista) {
+  const porId = new Map();
+  for (const sermao of Array.isArray(lista) ? lista : []) {
+    if (sermao && sermao.id) porId.set(sermao.id, sermao);
+  }
+  for (const [id, volatil] of memoria.sermoes) {
+    const guardado = porId.get(id);
+    const maisRecente = !guardado
+      || String(volatil.updatedAt || '') >= String(guardado.updatedAt || '');
+    if (maisRecente) porId.set(id, volatil);
+  }
+  return [...porId.values()]
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
 /** Lista todos os sermões, do mais recente para o mais antigo. */
 export async function listSermoes() {
   if (modoAtual === 'indexeddb') {
     const resultado = await comLoja(STORE_SERMOES, 'readonly', (loja) => loja.getAll());
-    if (Array.isArray(resultado)) {
-      return resultado.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    }
+    if (Array.isArray(resultado)) return juntarComMemoria(resultado);
   }
   if (modoAtual === 'localstorage') {
-    const bruto = lsLer('sermoes') || [];
-    return bruto.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return juntarComMemoria(lsLer('sermoes') || []);
   }
-  return [...memoria.sermoes.values()].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  return juntarComMemoria([]);
 }
 
-/** Lê um sermão pelo id. */
+/** Lê um sermão pelo id (a versão volátil desta sessão tem prioridade). */
 export async function getSermao(id) {
   if (!id) return null;
+  let guardado = null;
   if (modoAtual === 'indexeddb') {
     const resultado = await comLoja(STORE_SERMOES, 'readonly', (loja) => loja.get(id));
-    if (resultado !== null && resultado !== undefined) return resultado;
-    if (modoAtual === 'indexeddb') return null;
-  }
-  if (modoAtual === 'localstorage') {
+    guardado = resultado !== null && resultado !== undefined ? resultado : null;
+  } else if (modoAtual === 'localstorage') {
     const lista = lsLer('sermoes') || [];
-    return lista.find((s) => s && s.id === id) || null;
+    guardado = lista.find((s) => s && s.id === id) || null;
   }
-  return memoria.sermoes.get(id) || null;
+  const volatil = memoria.sermoes.get(id) || null;
+  const maisRecente = volatil
+    && (!guardado || String(volatil.updatedAt || '') >= String(guardado.updatedAt || ''));
+  return maisRecente ? volatil : guardado;
 }
 
 /**
@@ -232,6 +253,8 @@ export async function putSermao(sermao) {
 /** Apaga um sermão pelo id. */
 export async function deleteSermao(id) {
   if (!id) return false;
+  /* A cópia volátil também sai, senão o sermão apagado voltava à lista. */
+  memoria.sermoes.delete(id);
   if (modoAtual === 'indexeddb') {
     await comLoja(STORE_SERMOES, 'readwrite', (loja) => loja.delete(id));
     return true;
@@ -241,7 +264,6 @@ export async function deleteSermao(id) {
     lsEscrever('sermoes', lista);
     return true;
   }
-  memoria.sermoes.delete(id);
   return true;
 }
 

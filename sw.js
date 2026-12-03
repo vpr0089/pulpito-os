@@ -13,7 +13,7 @@
  * processada quando o UTILIZADOR confirma a atualização no app.
  */
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const CACHE_NAME = `kerygma-${APP_VERSION}`;
 
 /** Ficheiros do shell pré-carregados na instalação. */
