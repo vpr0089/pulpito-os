@@ -22,6 +22,60 @@ export const CHAVE_ESCALA = 'pulpito:escalaTexto';
 export const CHAVE_VIBRACAO = 'pulpito:vibracao';
 export const ESCALAS = [90, 100, 115, 130];
 
+/**
+ * Interpreta se o gatilho é uma diretriz/ação para o pregador executar
+ * (confronto, pergunta, ação, pausa, ministração) ou texto de exposição comum,
+ * e separa o desdobramento para expansão (se houver).
+ * @param {string} texto
+ * @returns {{tipo: 'normal'|'expansivel'|'diretriz', rotulo?: string, classe?: string, corpo: string, expansao?: string|null}}
+ */
+export function interpretarGatilho(texto) {
+  const t = String(texto || '').trim();
+  const partesExpansao = t.split(/\s*\|\s*expans[aã]o:\s*/i);
+  const textoPrincipal = partesExpansao[0].trim();
+  const textoExpansao = partesExpansao[1] ? partesExpansao[1].trim() : null;
+
+  const padrao = /^(?:\[(confronto\s+direto|confronto|pergunta\s+ret[oó]rica|pergunta\s+[àa]\s+igreja|pergunta\s+ao\s+p[uú]blico|pergunta|desafio|a[cç][aã]o|atitude|pausa|ministra[cç][aã]o|apelo|ora[cç][aã]o)\]|(confronto\s+direto|confronto|pergunta\s+ret[oó]rica|pergunta\s+[àa]\s+igreja|pergunta\s+ao\s+p[uú]blico|pergunta|desafio|a[cç][aã]o|atitude|pausa|ministra[cç][aã]o|apelo|ora[cç][aã]o))\s*[:—–-]?\s*(.*)$/i;
+  const match = textoPrincipal.match(padrao);
+  if (!match) {
+    return {
+      tipo: textoExpansao ? 'expansivel' : 'normal',
+      corpo: textoPrincipal,
+      expansao: textoExpansao,
+    };
+  }
+  const termo = (match[1] || match[2] || '').toLowerCase().trim();
+  const corpo = match[3] ? match[3].trim() : '';
+
+  let rotulo = 'AÇÃO DE PÚLPITO';
+  let classe = 'acao-geral';
+
+  if (termo.includes('confronto')) {
+    rotulo = 'CONFRONTO DIRETO';
+    classe = 'acao-confronto';
+  } else if (termo.includes('pergunta')) {
+    rotulo = termo.includes('ret') ? 'PERGUNTA RETÓRICA' : 'PERGUNTA À IGREJA';
+    classe = 'acao-pergunta';
+  } else if (termo.includes('desafio')) {
+    rotulo = 'DESAFIO';
+    classe = 'acao-desafio';
+  } else if (termo.includes('pausa')) {
+    rotulo = 'PAUSA / SILÊNCIO';
+    classe = 'acao-pausa';
+  } else if (termo.includes('ministra') || termo.includes('apelo') || termo.includes('ora')) {
+    rotulo = 'MINISTRAÇÃO / APELO';
+    classe = 'acao-ministracao';
+  }
+
+  return {
+    tipo: 'diretriz',
+    rotulo,
+    classe,
+    corpo: corpo || textoPrincipal,
+    expansao: textoExpansao,
+  };
+}
+
 /* KF-07: só um Púlpito ativo de cada vez. Reentrar na tela fecha a sessão
    anterior (cronômetro + listeners), mesmo que o chamador se esqueça. */
 let pulpitoEmCurso = null;
@@ -263,7 +317,67 @@ export async function renderPulpito(conteudo, ctx = {}) {
 
     limpar(listaGatilhos);
     for (const gatilho of etapa.bullets || []) {
-      listaGatilhos.appendChild(el('li', { className: 'pulpito-gatilho', text: gatilho }));
+      const info = interpretarGatilho(gatilho);
+      if (info.tipo === 'diretriz') {
+        const item = el('li', { className: `pulpito-gatilho pulpito-gatilho-diretriz ${info.classe}` }, [
+          el('span', { className: 'pulpito-diretriz-tag', text: info.rotulo }),
+          el('span', { className: 'pulpito-diretriz-texto', text: info.corpo }),
+        ]);
+        if (info.expansao) {
+          const detalhe = el('div', { className: 'pulpito-gatilho-expansao', hidden: true }, [
+            el('p', { text: info.expansao }),
+          ]);
+          const btnApoio = el('button', {
+            className: 'pulpito-btn-apoio',
+            attrs: { type: 'button', 'aria-label': 'Ver apoio' },
+            text: '+ Apoio',
+            on: {
+              click: (e) => {
+                e.stopPropagation();
+                detalhe.hidden = !detalhe.hidden;
+                btnApoio.textContent = detalhe.hidden ? '+ Apoio' : '− Fechar';
+              },
+            },
+          });
+          item.appendChild(btnApoio);
+          item.appendChild(detalhe);
+        }
+        listaGatilhos.appendChild(item);
+      } else if (info.tipo === 'expansivel') {
+        const detalhe = el('div', { className: 'pulpito-gatilho-expansao', hidden: true }, [
+          el('p', { text: info.expansao }),
+        ]);
+        const btnApoio = el('button', {
+          className: 'pulpito-btn-apoio',
+          attrs: { type: 'button', 'aria-label': 'Ver apoio bíblico e explicação' },
+          text: '+ Apoio',
+          on: {
+            click: (e) => {
+              e.stopPropagation();
+              detalhe.hidden = !detalhe.hidden;
+              btnApoio.textContent = detalhe.hidden ? '+ Apoio' : '− Fechar';
+              item.classList.toggle('aberto', !detalhe.hidden);
+            },
+          },
+        });
+        const linhaPrincipal = el('div', { className: 'pulpito-gatilho-corpo' }, [
+          el('span', { className: 'pulpito-gatilho-texto', text: info.corpo }),
+          btnApoio,
+        ]);
+        const item = el('li', {
+          className: 'pulpito-gatilho pulpito-gatilho-expansivel',
+          on: {
+            click: () => {
+              detalhe.hidden = !detalhe.hidden;
+              btnApoio.textContent = detalhe.hidden ? '+ Apoio' : '− Fechar';
+              item.classList.toggle('aberto', !detalhe.hidden);
+            },
+          },
+        }, [linhaPrincipal, detalhe]);
+        listaGatilhos.appendChild(item);
+      } else {
+        listaGatilhos.appendChild(el('li', { className: 'pulpito-gatilho', text: info.corpo }));
+      }
     }
     if (!(etapa.bullets || []).length) {
       listaGatilhos.appendChild(el('li', { className: 'pulpito-gatilho pulpito-gatilho-vazio', text: 'Sem gatilhos neste passo.' }));

@@ -281,7 +281,7 @@ export async function renderBiblioteca(conteudo, ctx = {}) {
               },
             },
           }),
-          el('button', {
+          ...((sermao.origem === 'drive' || Boolean(sermao.driveFileId)) ? [] : [el('button', {
             className: 'botao botao-perigo',
             attrs: { type: 'button', title: 'Apagar este sermão' },
             text: 'Excluir',
@@ -310,7 +310,7 @@ export async function renderBiblioteca(conteudo, ctx = {}) {
                 mostrarDesfazer(copia);
               },
             },
-          }),
+          })]),
           ]),
         ]),
       ]);
