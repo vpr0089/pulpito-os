@@ -16,6 +16,7 @@ const { localStorageFalso } = instalarDom();
 const { migrarSermoes, migrarSermao } = await import('../src/store/schema.js');
 const { putSermao, getSermao, listSermoes } = await import('../src/store/db.js');
 const { serializarSermao } = await import('../src/services/partilha.js');
+const { gerarHtmlSermao } = await import('../src/services/htmlPartilhado.js');
 const { definirSermaoAtual } = await import('../src/store/estado.js');
 const { renderPulpito } = await import('../src/components/pulpito.js');
 
@@ -176,4 +177,52 @@ test('aplicar a Palavra Rápida depois de uma falha de cota preserva o texto nov
   } finally {
     localStorageFalso.__cheio = false;
   }
+});
+
+test('primeira leitura cai para localStorage quando o IndexedDB falha', async () => {
+  const sermao = migrarSermao({
+    id: 'teste-fallback',
+    title: 'Fallback',
+    steps: [{ title: 'Passo', durationMin: 1 }],
+  });
+  localStorageFalso.setItem('kerygma:sermoes', JSON.stringify([sermao]));
+  globalThis.indexedDB = {
+    open() {
+      const requisicao = {};
+      setTimeout(() => requisicao.onerror?.({ target: requisicao }), 0);
+      return requisicao;
+    },
+  };
+  try {
+    /* Módulo novo para voltar ao modo inicial 'indexeddb'. */
+    const db = await import('../src/store/db.js?fallback=1');
+    const lido = await db.getSermao('teste-fallback');
+    assert.equal(lido?.title, 'Fallback', 'a primeira leitura devolveu null');
+    assert.equal(db.storageMode(), 'localstorage');
+  } finally {
+    delete globalThis.indexedDB;
+    localStorageFalso.removeItem('kerygma:sermoes');
+  }
+});
+
+test('HTML partilhado de um sermão só com Palavra Rápida abre com os passos curtos', () => {
+  const sermao = migrarSermao({
+    id: 'teste-html-rapida',
+    title: 'Só rápida no ficheiro',
+    steps: [],
+    palavraRapida: {
+      title: 'Curta',
+      totalDurationMin: 4,
+      steps: [{ title: 'Abertura curta', durationMin: 2 }],
+    },
+  });
+  const html = gerarHtmlSermao(sermao);
+  assert.ok(html.includes('1 passo'), 'o cabeçalho diz que não tem passos');
+  assert.ok(html.includes('4 min'), 'o cabeçalho perdeu o total da versão curta');
+  const bruto = html.match(/id="dados-verificacao"[^>]*>([^<]+)</)?.[1];
+  assert.ok(bruto, 'payload não encontrado no HTML');
+  const dados = JSON.parse(bruto);
+  const texto = Buffer.from(dados.payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  const payload = JSON.parse(texto).s;
+  assert.equal(payload.palavraRapida?.steps.length, 1);
 });

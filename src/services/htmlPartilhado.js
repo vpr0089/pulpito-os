@@ -474,14 +474,23 @@ const SCRIPT_PARTILHADO = `
       return;
     }
     var sermao = JSON.parse(textoPayload).s;
-    etapas = sermao.steps || [];
+    var rapida = sermao.palavraRapida && Array.isArray(sermao.palavraRapida.steps)
+      ? sermao.palavraRapida
+      : null;
+    var usaRapida = !(Array.isArray(sermao.steps) && sermao.steps.length)
+      && rapida && rapida.steps.length;
+    etapas = usaRapida ? rapida.steps : (sermao.steps || []);
     if (!etapas.length) {
       falhar('O sermão partilhado não tem passos.');
       return;
     }
-    totalMinutos = Number(sermao.totalDurationMin) || etapas.reduce(function (soma, e) {
-      return soma + (Number(e.durationMin) || 0);
-    }, 0);
+    totalMinutos = usaRapida
+      ? Number(rapida.totalDurationMin) || etapas.reduce(function (soma, e) {
+        return soma + (Number(e.durationMin) || 0);
+      }, 0)
+      : Number(sermao.totalDurationMin) || etapas.reduce(function (soma, e) {
+        return soma + (Number(e.durationMin) || 0);
+      }, 0);
 
     var alvo = document.getElementById('pulpito');
     alvo.innerHTML = '';
@@ -541,8 +550,16 @@ const SCRIPT_PARTILHADO = `
  * @returns {string} Documento HTML completo.
  */
 export function gerarHtmlSermao(sermao, opcoes = {}) {
-  const passos = sermao.steps || [];
-  const totalMin = Number(sermao.totalDurationMin) || passos.reduce((soma, e) => soma + (Number(e.durationMin) || 0), 0);
+  /* B2/1.4.1: um sermão só com Palavra Rápida também é partilhável como ficheiro. */
+  const rapida = sermao.palavraRapida && Array.isArray(sermao.palavraRapida.steps)
+    ? sermao.palavraRapida
+    : null;
+  const usaRapida = !(Array.isArray(sermao.steps) && sermao.steps.length)
+    && rapida && rapida.steps.length;
+  const passos = usaRapida ? rapida.steps : (sermao.steps || []);
+  const totalMin = usaRapida
+    ? (Number(rapida.totalDurationMin) || passos.reduce((soma, e) => soma + (Number(e.durationMin) || 0), 0))
+    : (Number(sermao.totalDurationMin) || passos.reduce((soma, e) => soma + (Number(e.durationMin) || 0), 0));
 
   /* Payload canónico (é isto que vai assinado). */
   const payload = serializarSermao(sermao);

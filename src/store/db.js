@@ -205,7 +205,10 @@ export async function getSermao(id) {
   if (modoAtual === 'indexeddb') {
     const resultado = await comLoja(STORE_SERMOES, 'readonly', (loja) => loja.get(id));
     guardado = resultado !== null && resultado !== undefined ? resultado : null;
-  } else if (modoAtual === 'localstorage') {
+  }
+  /* 1.4.2: comLoja pode cair para localStorage nesta mesma chamada; sem este
+     segundo if, a primeira leitura devolvia null (a segunda já funcionava). */
+  if (!guardado && modoAtual === 'localstorage') {
     const lista = lsLer('sermoes') || [];
     guardado = lista.find((s) => s && s.id === id) || null;
   }
