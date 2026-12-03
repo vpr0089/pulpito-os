@@ -1775,6 +1775,14 @@ body.modo-pulpito-ativo .pulpito-ecra {
 .tela-cabecalho .botao,
 .segmentado-item,
 .botao-instalar { min-height: 44px; }
+
+/* D-09b (QA 1.4.3): Estúdio e Configurações tinham botões a 39 px e campos
+   a 40/42 px. "+ Adicionar passo" vive em .esboco, fora do cabeçalho. */
+.esboco .botao,
+.cartao .acoes-linha .botao,
+.cartao .campo-linha .botao,
+.cartao .campo,
+.campo-sermao .campo { min-height: 44px; }
 .pulpito-vista-controles .botao-compacto,
 .bloco-controles .botao { min-width: 44px; }
 .pulpito-vista-controles { gap: .45rem; }

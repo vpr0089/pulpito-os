@@ -1,6 +1,6 @@
 {
   "name": "pulpito-os",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "private": true,
   "type": "module",
   "description": "Púlpito OS — app offline-first para pregadores (HTML/CSS/JS puro).",
