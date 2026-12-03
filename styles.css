@@ -1782,7 +1782,8 @@ body.modo-pulpito-ativo .pulpito-ecra {
 .cartao .acoes-linha .botao,
 .cartao .campo-linha .botao,
 .cartao .campo,
-.campo-sermao .campo { min-height: 44px; }
+.campo-sermao .campo,
+.esboco .campo { min-height: 44px; }
 .pulpito-vista-controles .botao-compacto,
 .bloco-controles .botao { min-width: 44px; }
 .pulpito-vista-controles { gap: .45rem; }
