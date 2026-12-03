@@ -1759,7 +1759,9 @@ body.modo-pulpito-ativo .pulpito-ecra {
 
 /* D-09: alvos de toque com pelo menos 44x44 no Pulpito e no Estudio.
    QA 1.4.0: "Abrir no Estúdio", as ações dentro de "Mais ações" e as saídas
-   de "Sermão sem passos" ficavam a 39 px no telemóvel. */
+   de "Sermão sem passos" ficavam a 39 px no telemóvel.
+   QA 1.4.2: o diálogo de partilha e os dois botões do topo da Biblioteca
+   também ficavam abaixo de 44 px. */
 .pulpito-vista-controles .botao-compacto,
 .pulpito-btn-apoio,
 .pulpito-acoes .botao,
@@ -1769,6 +1771,8 @@ body.modo-pulpito-ativo .pulpito-ecra {
 .menu-acoes-painel .botao,
 .cartao-acoes .botao,
 .acoes-vazio .botao,
+.overlay-partilha .botao,
+.tela-cabecalho .botao,
 .segmentado-item,
 .botao-instalar { min-height: 44px; }
 .pulpito-vista-controles .botao-compacto,
