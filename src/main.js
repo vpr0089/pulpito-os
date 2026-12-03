@@ -284,7 +284,7 @@ async function desenharRota(rota) {
   if (rota !== 'pulpito') {
     document.body.classList.remove("modo-pulpito-ativo");
     /* KF-07: parar o cronômetro e remover os listeners ao sair do Púlpito. */
-    try { pulpitoEmCurso?.aoSair?.(); } catch { /* a navegação não pode falhar */ }
+    try { await pulpitoEmCurso?.aoSair?.(); } catch { /* a navegação não pode falhar */ }
     pulpitoEmCurso = null;
     try {
       await definirPulpitoAtivo(false);

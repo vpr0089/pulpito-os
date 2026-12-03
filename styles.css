@@ -1006,10 +1006,11 @@ textarea {
   justify-content: center;
   flex-shrink: 0;
   font-family: var(--fonte-ui);
-  font-size: .72rem;
+  font-size: .8rem;
   font-weight: 600;
   letter-spacing: .02em;
-  padding: .2rem .5rem;
+  min-height: 44px;
+  padding: .45rem .75rem;
   border-radius: var(--raio-pequeno);
   background: rgba(229, 169, 60, 0.15);
   color: var(--gold-light);
@@ -1027,9 +1028,9 @@ textarea {
   margin-top: .65rem;
   padding-top: .65rem;
   border-top: 1px dashed rgba(229, 169, 60, 0.25);
-  font-size: calc(.92rem * var(--escala-pulpito));
-  color: var(--texto-fraco);
-  line-height: 1.5;
+  font-size: calc(1rem * var(--escala-pulpito));
+  color: var(--texto);
+  line-height: 1.6;
   animation: fadeSuave 180ms ease;
 }
 
@@ -1086,7 +1087,7 @@ textarea {
   background: rgba(239, 68, 68, 0.08);
 }
 .pulpito-gatilho-diretriz.acao-confronto .pulpito-diretriz-tag {
-  background: #EF4444;
+  background: #B91C1C;
   color: #FFF;
 }
 
@@ -1096,7 +1097,7 @@ textarea {
   background: rgba(56, 189, 248, 0.08);
 }
 .pulpito-gatilho-diretriz.acao-pergunta .pulpito-diretriz-tag {
-  background: #0284C7;
+  background: #0369A1;
   color: #FFF;
 }
 
@@ -1126,7 +1127,7 @@ textarea {
   background: rgba(168, 85, 247, 0.08);
 }
 .pulpito-gatilho-diretriz.acao-ministracao .pulpito-diretriz-tag {
-  background: #A855F7;
+  background: #7E22CE;
   color: #FFF;
 }
 
@@ -1750,4 +1751,61 @@ body.modo-pulpito-ativo .pulpito-ecra {
   overflow-y: auto !important;
   -webkit-overflow-scrolling: touch !important;
   touch-action: pan-y pinch-zoom;
+}
+
+/* ==========================================================================
+   v1.4 — acessibilidade de toque, alternância da Palavra Rápida e saida
+   ========================================================================== */
+
+/* D-09: alvos de toque com pelo menos 44x44 no Pulpito e no Estudio. */
+.pulpito-vista-controles .botao-compacto,
+.pulpito-btn-apoio,
+.pulpito-acoes .botao,
+#pulpito-illustracao-botao,
+.bloco-controles .botao,
+.menu-acoes summary,
+.segmentado-item,
+.botao-instalar { min-height: 44px; }
+.pulpito-vista-controles .botao-compacto,
+.bloco-controles .botao { min-width: 44px; }
+.pulpito-vista-controles { gap: .45rem; }
+.pulpito-vista-controles .botao-compacto { padding: .55rem .7rem; }
+
+/* D-03: saida sempre visivel no estado sem passos. */
+.acoes-vazio { flex-direction: column; align-items: stretch; gap: .6rem; margin-top: 1rem; }
+.acoes-vazio .botao { width: 100%; }
+
+/* D-02: segmentado Completa | Palavra Rapida (<10 min). */
+.pulpito-modo {
+  display: flex;
+  gap: .4rem;
+  margin: 0 0 .6rem;
+  padding: .25rem;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pequeno);
+  background: var(--surface-2);
+}
+.pulpito-modo-item {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: .5rem .6rem;
+  border: 1px solid transparent;
+  border-radius: var(--raio-pequeno);
+  background: transparent;
+  color: var(--texto-fraco);
+  font-family: var(--fonte-ui);
+  font-size: .88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pulpito-modo-item.ativo {
+  background: rgba(229, 169, 60, 0.18);
+  border-color: var(--gold-dark);
+  color: var(--gold-light);
+}
+.pulpito-modo-item:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+@media (max-width: 420px) {
+  .pulpito-modo { flex-direction: column; }
+  .pulpito-modo-item { width: 100%; }
 }

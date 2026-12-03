@@ -526,14 +526,18 @@ export async function renderConfiguracoes(conteudo, ctx = {}) {
         try {
           const bruto = await lerFicheiroJson(evento.target);
           const sermoes = migrarSermoes(bruto);
+          let volatil = false;
           for (const sermao of sermoes) {
-            await putSermao(sermao);
+            const gravado = await putSermao(sermao);
+            if (gravado?.persistencia === 'volatil' || gravado?.persistencia === 'degradada') volatil = true;
           }
           const quantidade = sermoes.length;
           const titulos = sermoes.map((sermao) => sermao.title || 'Sem título').join(', ');
           const frase = quantidade === 1 ? 'sermão restaurado' : 'sermões restaurados';
-          mostrarOk(`${quantidade} ${frase}: ${titulos}`);
-          ctx.aoMudar?.();
+          /* D-05: a confirmacao tem de sobreviver. Nao redesenhar a tela
+             depois de a mostrar (o <p role="status"> novo nasce vazio). */
+          mostrarOk(`${quantidade} ${frase}: ${titulos}`
+            + (volatil ? ' — atenção: ficou só no armazenamento de recurso deste separador.' : ''));
         } catch (erro) {
           mostrarAviso(erro.message);
         } finally {

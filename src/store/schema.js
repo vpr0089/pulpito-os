@@ -241,6 +241,9 @@ export function createSermao(dados = {}) {
     createdAt: agora,
     updatedAt: agora,
     steps: [],
+    /* Versão curta opcional (<10 min). Fica no MESMO objeto para a
+       alternância do Púlpito não perder o texto completo. */
+    palavraRapida: null,
   };
 }
 
@@ -373,32 +376,70 @@ export function migrarSermao(bruto) {
   sermao.createdAt = typeof bruto.createdAt === 'string' ? bruto.createdAt : sermao.createdAt;
   sermao.updatedAt = typeof bruto.updatedAt === 'string' ? bruto.updatedAt : sermao.updatedAt;
   sermao.steps = Array.isArray(bruto.steps)
-    ? bruto.steps.map((etapa, indice) => {
-        const base = createStep({
-          order: indice + 1,
-          title: etapa?.title ?? '',
-          durationMin: etapa?.durationMin ?? 0,
-        });
-        base.id = typeof etapa?.id === 'string' && etapa.id ? etapa.id : base.id;
-        base.verse = {
-          ref: typeof etapa?.verse?.ref === 'string' ? etapa.verse.ref : '',
-          text: typeof etapa?.verse?.text === 'string' ? etapa.verse.text : '',
-        };
-        base.bullets = Array.isArray(etapa?.bullets)
-          ? etapa.bullets.filter((b) => typeof b === 'string')
-          : [];
-        base.illustration = {
-          type: etapa?.illustration?.type ?? '',
-          tag: etapa?.illustration?.tag ?? '',
-          title: etapa?.illustration?.title ?? '',
-          body: etapa?.illustration?.body ?? '',
-          punchline: etapa?.illustration?.punchline ?? '',
-          source: etapa?.illustration?.source ?? '',
-        };
-        return base;
-      })
+    ? bruto.steps.map((etapa, indice) => migrarEtapa(etapa, indice))
     : [];
+
+  /* D-08: quando o ficheiro traz totalDurationMin = 0 mas os passos têm
+     duração, a soma manda. Quando nada tem duração, fica 0 e a interface
+     mostra "duração a definir" em vez de "0min". */
+  if (!(sermao.totalDurationMin > 0)) {
+    const soma = somaDuracao(sermao.steps);
+    if (soma > 0) sermao.totalDurationMin = soma;
+  }
+
+  /* D-02: a Palavra Rápida vinha no JSON e era descartada. */
+  sermao.palavraRapida = migrarPalavraRapida(bruto.palavraRapida);
   return sermao;
+}
+
+/** Soma as durações (min) de uma lista de etapas. */
+function somaDuracao(etapas) {
+  return (Array.isArray(etapas) ? etapas : [])
+    .reduce((total, etapa) => total + (Number(etapa?.durationMin) || 0), 0);
+}
+
+/** Normaliza UMA etapa do JSON importado (usada pelo sermão e pela versão curta). */
+function migrarEtapa(etapa, indice) {
+  const base = createStep({
+    order: indice + 1,
+    title: etapa?.title ?? '',
+    durationMin: etapa?.durationMin ?? 0,
+  });
+  base.id = typeof etapa?.id === 'string' && etapa.id ? etapa.id : base.id;
+  base.verse = {
+    ref: typeof etapa?.verse?.ref === 'string' ? etapa.verse.ref : '',
+    text: typeof etapa?.verse?.text === 'string' ? etapa.verse.text : '',
+  };
+  base.bullets = Array.isArray(etapa?.bullets)
+    ? etapa.bullets.filter((b) => typeof b === 'string')
+    : [];
+  base.illustration = {
+    type: etapa?.illustration?.type ?? '',
+    tag: etapa?.illustration?.tag ?? '',
+    title: etapa?.illustration?.title ?? '',
+    body: etapa?.illustration?.body ?? '',
+    punchline: etapa?.illustration?.punchline ?? '',
+    source: etapa?.illustration?.source ?? '',
+  };
+  return base;
+}
+
+/**
+ * Normaliza a versão curta ("palavraRapida") do JSON:
+ * { title, totalDurationMin, steps[] }. Devolve null quando não há passos.
+ */
+export function migrarPalavraRapida(bruto) {
+  if (!bruto || typeof bruto !== 'object' || !Array.isArray(bruto.steps) || !bruto.steps.length) {
+    return null;
+  }
+  const etapas = bruto.steps.map((etapa, indice) => migrarEtapa(etapa, indice));
+  let total = Number.isFinite(bruto.totalDurationMin) ? Math.max(0, bruto.totalDurationMin) : 0;
+  if (!total) total = somaDuracao(etapas);
+  return {
+    title: typeof bruto.title === 'string' ? bruto.title : '',
+    totalDurationMin: total,
+    steps: etapas,
+  };
 }
 
 /**

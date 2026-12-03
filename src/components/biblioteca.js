@@ -3,7 +3,7 @@
  * @brief Tela "Sermões": lista dos sermões guardados e criação de novos.
  */
 
-import { el, icone, limpar, formatarData, formatarDuracao, descarregarTexto } from './dom.js';
+import { el, icone, limpar, formatarData, formatarDuracaoPlanejada, descarregarTexto } from './dom.js';
 import { listSermoes, putSermao, deleteSermao } from '../store/db.js';
 import { createSermao } from '../store/schema.js';
 import { definirSermaoAtual } from '../store/estado.js';
@@ -184,7 +184,8 @@ export async function renderBiblioteca(conteudo, ctx = {}) {
               /* Rascunho: grava já, sem exigir os campos de partilha. */
               await putSermao(sermao);
               await definirSermaoAtual(sermao.id);
-              ctx.aoMudar?.();
+              /* D-04: nada de redesenhar a Biblioteca por cima do Estudio.
+                 navegar() desenha a rota nova e limpa a tela antiga. */
               ctx.navegar?.('estudio');
             } catch (erro) {
               mostrarAviso(`Não foi possível criar o sermão: ${erro?.message || erro}`);
@@ -229,7 +230,7 @@ export async function renderBiblioteca(conteudo, ctx = {}) {
             el('h2', { className: 'cartao-titulo', text: sermao.title || 'Sem título' }),
             selo,
           ]),
-          el('p', { className: 'cartao-meta', text: `${sermao.targetAudience || 'Sem público'} · ${formatarDuracao(sermao.totalDurationMin)} · ${sermao.steps.length} passos` }),
+          el('p', { className: 'cartao-meta', text: `${sermao.targetAudience || 'Sem público'} · ${formatarDuracaoPlanejada(sermao.totalDurationMin)} · ${(sermao.steps || []).length} passos` }),
           el('p', { className: 'cartao-meta cartao-meta-fraca', text: `Base: ${sermao.baseReference || '—'} · Atualizado em ${formatarData(sermao.updatedAt)}` }),
         ]),
         el('div', { className: 'cartao-acoes' }, [

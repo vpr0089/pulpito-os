@@ -9,7 +9,7 @@
  * por `steps[]` e é gravada no mesmo objeto.
  */
 
-import { el, svg, limpar, formatarDuracao } from './dom.js';
+import { el, svg, limpar, formatarDuracaoPlanejada } from './dom.js';
 import { getSermao, putSermao } from '../store/db.js';
 import { obterSermaoAtual } from '../store/estado.js';
 import { getVerseRange } from '../services/bible.js';
@@ -74,7 +74,7 @@ export async function renderEstudio(conteudo, ctx = {}) {
   const cabecalho = el('div', { className: 'tela-cabecalho' }, [
     el('div', {}, [
       el('h1', { className: 'tela-titulo', attrs: { id: 'estudio-titulo' }, text: sermao.title || 'Sem título' }),
-      el('p', { className: 'tela-subtitulo', attrs: { id: 'estudio-subtitulo' }, text: `${sermao.targetAudience || 'Sem público'} · ${formatarDuracao(sermao.totalDurationMin)} · base ${sermao.baseReference || '—'}` }),
+      el('p', { className: 'tela-subtitulo', attrs: { id: 'estudio-subtitulo' }, text: `${sermao.targetAudience || 'Sem público'} · ${formatarDuracaoPlanejada(sermao.totalDurationMin)} · base ${sermao.baseReference || '—'}` }),
     ]),
     el('div', { className: 'acoes-cabecalho' }, [
       el('button', {
@@ -143,10 +143,10 @@ export async function renderEstudio(conteudo, ctx = {}) {
     if (titulo) titulo.textContent = sermao.title || 'Sem título';
     const subtitulo = conteudo.querySelector('#estudio-subtitulo');
     if (subtitulo) {
-      subtitulo.textContent = `${sermao.targetAudience || 'Sem público'} · ${formatarDuracao(sermao.totalDurationMin)} · base ${sermao.baseReference || '—'}`;
+      subtitulo.textContent = `${sermao.targetAudience || 'Sem público'} · ${formatarDuracaoPlanejada(sermao.totalDurationMin)} · base ${sermao.baseReference || '—'}`;
     }
     const soma = conteudo.querySelector('#sermao-soma-passos');
-    if (soma) soma.textContent = formatarDuracao(somaDosPassos(sermao));
+    if (soma) soma.textContent = formatarDuracaoPlanejada(somaDosPassos(sermao));
   }
 
   function desenharCorpo() {
@@ -211,7 +211,7 @@ export function desenharCabecalhoSermao(sermao, guardar) {
     }, 'number'),
     el('p', { className: 'nota soma-passos' }, [
       el('span', { text: 'Soma dos passos: ' }),
-      el('strong', { attrs: { id: 'sermao-soma-passos' }, text: formatarDuracao(somaDosPassos(sermao)) }),
+      el('strong', { attrs: { id: 'sermao-soma-passos' }, text: formatarDuracaoPlanejada(somaDosPassos(sermao)) }),
     ]),
   ]);
 }
@@ -474,6 +474,15 @@ export function desenharEsboco(sermao, guardar, acoes = {}) {
             if (versiculo) {
               etapa.verse.text = versiculo.text;
               campoTexto.value = versiculo.text;
+              erroRef.textContent = '';
+              erroRef.hidden = true;
+            } else {
+              /* D-06: nunca falhar em silencio. Offline, o livro pode nunca
+                 ter sido aberto neste aparelho (o precache so tem o indice). */
+              erroRef.textContent = navigator.onLine === false
+                ? 'Sem rede: não consegui buscar este versículo. Cole o texto no campo abaixo.'
+                : 'Não encontrei este versículo na base local. Cole o texto no campo abaixo.';
+              erroRef.hidden = false;
             }
           }
           guardar();

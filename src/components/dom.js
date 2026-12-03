@@ -149,6 +149,17 @@ export function formatarDuracao(minutos) {
   return resto ? `${horas}h ${String(resto).padStart(2, '0')}min` : `${horas}h`;
 }
 
+/**
+ * Duração planejada para o ecrã. Zero/mineria desconhecida não vira "0min":
+ * mostra "duração a definir" (o sermão importado pode não trazer tempos).
+ * @param {number} minutos
+ */
+export function formatarDuracaoPlanejada(minutos) {
+  const total = Number(minutos);
+  if (!Number.isFinite(total) || total <= 0) return 'duração a definir';
+  return formatarDuracao(total);
+}
+
 /** Data curta em pt-BR. */
 export function formatarData(iso) {
   try {

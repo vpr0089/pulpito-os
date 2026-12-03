@@ -185,7 +185,7 @@ export async function getSermao(id) {
   if (modoAtual === 'indexeddb') {
     const resultado = await comLoja(STORE_SERMOES, 'readonly', (loja) => loja.get(id));
     if (resultado !== null && resultado !== undefined) return resultado;
-    return null;
+    if (modoAtual === 'indexeddb') return null;
   }
   if (modoAtual === 'localstorage') {
     const lista = lsLer('sermoes') || [];
@@ -215,7 +215,13 @@ export async function putSermao(sermao) {
     const lista = lsLer('sermoes') || [];
     const indice = lista.findIndex((s) => s && s.id === registro.id);
     if (indice >= 0) lista[indice] = registro; else lista.push(registro);
-    lsEscrever('sermoes', lista);
+    const gravou = lsEscrever('sermoes', lista);
+    if (!gravou) {
+      /* M2/D-10: cota cheia no modo de recurso. NUNCA fingir que gravou:
+         guarda em memoria e devolve 'volatil' para o Estudio avisar (KF-14). */
+      memoria.sermoes.set(registro.id, registro);
+      return { ...registro, persistencia: 'volatil' };
+    }
     return falhouPrimaria ? { ...registro, persistencia: 'degradada' } : registro;
   }
   /* Só memória: os dados perdem-se ao fechar o separador. */
@@ -244,7 +250,8 @@ export async function getSetting(chave) {
   if (!chave) return null;
   if (modoAtual === 'indexeddb') {
     const resultado = await comLoja(STORE_SETTINGS, 'readonly', (loja) => loja.get(chave));
-    return resultado ? resultado.value : null;
+    if (resultado) return resultado.value;
+    if (modoAtual === 'indexeddb') return null;
   }
   if (modoAtual === 'localstorage') {
     const bruto = lsLer('setting:' + chave);
